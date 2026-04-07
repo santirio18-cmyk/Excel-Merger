@@ -10,6 +10,7 @@ from typing import BinaryIO, Iterable
 
 import pandas as pd
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment
 from openpyxl.utils.dataframe import dataframe_to_rows
 
 
@@ -162,9 +163,45 @@ def _copy_sheet_preserving_openpyxl(src_ws, dest_wb: Workbook, title: str) -> No
             pass
 
 
+def _apply_alignment(wb: Workbook, mode: str) -> None:
+    """Apply a consistent alignment to non-empty cells across all sheets."""
+    horizontal_map = {"left": "left", "center": "center", "right": "right"}
+    horizontal = horizontal_map.get(mode, "left")
+    for ws in wb.worksheets:
+        for row in ws.iter_rows(
+            min_row=1,
+            max_row=ws.max_row or 1,
+            min_col=1,
+            max_col=ws.max_column or 1,
+        ):
+            for cell in row:
+                if cell.value is None:
+                    continue
+                current = cell.alignment or Alignment()
+                cell.alignment = Alignment(
+                    horizontal=horizontal,
+                    vertical=current.vertical or "center",
+                    wrap_text=current.wrap_text,
+                    text_rotation=current.text_rotation,
+                    shrink_to_fit=current.shrink_to_fit,
+                    indent=current.indent,
+                )
+
+
+def _blank_unnamed_headers(wb: Workbook) -> None:
+    """Replace placeholder header labels like 'Unnamed: 0' with blank."""
+    for ws in wb.worksheets:
+        max_col = ws.max_column or 1
+        for col in range(1, max_col + 1):
+            cell = ws.cell(row=1, column=col)
+            if isinstance(cell.value, str) and cell.value.startswith("Unnamed:"):
+                cell.value = ""
+
+
 def consolidate_streams(
     files: Iterable[tuple[str, BinaryIO]],
     output_path: str | Path,
+    align_mode: str = "none",
 ) -> int:
     """
     Read each (filename, file-like) pair; write one workbook with all sheets.
@@ -244,11 +281,20 @@ def consolidate_streams(
     if count == 0:
         raise ValueError("No readable sheets found in uploaded files.")
 
+    _blank_unnamed_headers(wb)
+
+    if align_mode != "none":
+        _apply_alignment(wb, align_mode)
+
     wb.save(output_path)
     return count
 
 
-def consolidate_paths(paths: Iterable[str | Path], output_path: str | Path) -> int:
+def consolidate_paths(
+    paths: Iterable[str | Path],
+    output_path: str | Path,
+    align_mode: str = "none",
+) -> int:
     """Same as consolidate_streams but from disk paths."""
     paths = list(paths)
     streams: list[tuple[str, BinaryIO]] = []
@@ -257,7 +303,7 @@ def consolidate_paths(paths: Iterable[str | Path], output_path: str | Path) -> i
             path = Path(p)
             f = path.open("rb")
             streams.append((path.name, f))
-        return consolidate_streams(streams, output_path)
+        return consolidate_streams(streams, output_path, align_mode=align_mode)
     finally:
         for _, f in streams:
             f.close()
