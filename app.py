@@ -11,8 +11,10 @@ from consolidate import consolidate_streams
 st.set_page_config(page_title="Excel consolidator", page_icon="📑", layout="centered")
 st.title("Excel consolidator")
 st.caption(
-    "Upload `.xlsx`, `.xls`, and/or `.csv` files. Each Excel sheet and each CSV "
-    "becomes its own tab in one downloadable workbook."
+    "Use **`.xlsx` / `.xlsm`** for a true merge: formulas, formatting, filters, "
+    "and most sheet content are copied as-is. Output is **`.xlsx`** (macros, charts, "
+    "and images are not carried over). **`.xls` / `.csv`** are data-only—save as "
+    "`.xlsx` in Excel first if you need formulas and styles."
 )
 
 uploaded = st.file_uploader(
@@ -22,6 +24,12 @@ uploaded = st.file_uploader(
 )
 
 if uploaded:
+    if any(Path(f.name).suffix.lower() == ".xls" for f in uploaded):
+        st.warning(
+            "Legacy **.xls** files are converted from values only (formulas and "
+            "formatting are not preserved). Use **Save As → .xlsx** in Excel for "
+            "full fidelity."
+        )
     if st.button("Consolidate", type="primary"):
         pairs = []
         for uf in uploaded:
@@ -41,6 +49,8 @@ if uploaded:
                 file_name="consolidated.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
+        except Exception as exc:
+            st.error(f"Could not consolidate files: {exc}")
         finally:
             out.unlink(missing_ok=True)
 
